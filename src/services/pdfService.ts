@@ -5,6 +5,15 @@ import { DocumentPage, ScannedDocument } from '../types/document';
 
 export class PDFService {
   /**
+   * Sanitizes title string to prevent path traversal and shell injection.
+   */
+  static sanitizeTitle(documentTitle: string): string {
+    if (!documentTitle || typeof documentTitle !== 'string') return 'Document';
+    const cleaned = documentTitle.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+$/, '');
+    return cleaned.slice(0, 80) || 'Document';
+  }
+
+  /**
    * Generates a multi-page PDF from scanned page images.
    * Can be run on mobile or adapted for web using standard Uint8Array / Blob.
    */
@@ -46,7 +55,7 @@ export class PDFService {
     const pdfBase64 = await pdfDoc.saveAsBase64({ dataUri: false });
 
     // Output to app documents directory
-    const sanitizedTitle = documentTitle.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const sanitizedTitle = this.sanitizeTitle(documentTitle);
     const outputUri = `${FileSystem.documentDirectory}${sanitizedTitle}_${Date.now()}.pdf`;
 
     await FileSystem.writeAsStringAsync(outputUri, pdfBase64, {

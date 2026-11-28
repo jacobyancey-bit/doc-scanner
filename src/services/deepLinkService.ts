@@ -16,6 +16,9 @@ export class DeepLinkService {
     if (!url) return false;
     try {
       const parsed = new URL(url);
+      const isHttps = parsed.protocol === 'https:' || (__DEV__ && parsed.protocol === 'http:');
+      if (!isHttps) return false;
+
       const host = parsed.hostname.toLowerCase();
       return (
         host === 'dangling-dice-studios.com' ||
