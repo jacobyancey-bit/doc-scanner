@@ -7,7 +7,9 @@ import { AppText } from '../components/common/AppText';
 import { AppButton } from '../components/common/AppButton';
 import { DocumentCard } from '../components/scanner/DocumentCard';
 import { DocumentViewerModal } from '../components/scanner/DocumentViewerModal';
+import { SettingsModal } from '../components/scanner/SettingsModal';
 import { ScannerService } from '../services/scannerService';
+import { ImagePickerService } from '../services/imagePickerService';
 import { PDFService } from '../services/pdfService';
 import { StorageService } from '../services/storageService';
 import { DeepLinkService, WebSessionTrigger } from '../services/deepLinkService';
@@ -29,6 +31,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   const [isScanning, setIsScanning] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<ScannedDocument | null>(null);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   // Load saved documents and clean orphaned temp files on app start
   useEffect(() => {
@@ -94,10 +97,55 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
       if (__DEV__) {
         console.error('Scan handling notice:', error?.message || 'Scan cancelled');
       }
-      Alert.alert(
-        'Scan Notice',
-        error?.message || 'Could not complete scan session. Ensure camera permission is granted.'
+      const msg = error?.message?.toLowerCase() || '';
+      if (msg.includes('permission') || msg.includes('camera')) {
+        Alert.alert(
+          'Camera Permission Required',
+          'Camera access is needed to capture physical documents. Please enable camera permission in app settings.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+      } else {
+        Alert.alert(
+          'Scan Notice',
+          error?.message || 'Could not complete scan session. Ensure camera permission is granted.'
+        );
+      }
+    } finally {
+      setIsScanning(false);
+      setProcessingStatus(null);
+    }
+  };
+
+  const handleImportPress = async () => {
+    setIsScanning(true);
+    setProcessingStatus('Opening Gallery...');
+    try {
+      const doc = await ImagePickerService.pickImagesFromGallery(
+        `Import_${documents.length + 1}`
       );
+
+      if (doc) {
+        await StorageService.saveDocument(doc);
+        setDocuments((prev) => [doc, ...prev]);
+        Alert.alert('Import Complete', `Successfully imported ${doc.pageCount} page(s) as PDF.`);
+      }
+    } catch (error: any) {
+      const msg = error?.message?.toLowerCase() || '';
+      if (msg.includes('permission')) {
+        Alert.alert(
+          'Photo Access Required',
+          'Gallery permission is needed to import photos. Please enable it in device settings.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+      } else {
+        Alert.alert('Import Notice', error?.message || 'Could not import images.');
+      }
     } finally {
       setIsScanning(false);
       setProcessingStatus(null);
@@ -130,6 +178,13 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
     if (selectedDoc?.id === doc.id) {
       setSelectedDoc(null);
     }
+  };
+
+  const handleClearAllData = async () => {
+    await PDFService.shredAllStorage();
+    await StorageService.clearAll();
+    setDocuments([]);
+    setSelectedDoc(null);
   };
 
   const handleRename = async (documentId: string, newTitle: string) => {
@@ -167,13 +222,33 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
           </AppText>
         </View>
 
-        <AppButton
-          title="+ Scan"
-          variant="primary"
-          onPress={handleScanPress}
-          loading={isScanning}
-          style={styles.scanBtn}
-        />
+        <View style={styles.headerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Settings and privacy disclosures"
+            onPress={() => setIsSettingsOpen(true)}
+            hitSlop={8}
+            style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surfaceVariant }]}
+          >
+            <AppText variant="titleSmall">⚙</AppText>
+          </Pressable>
+
+          <AppButton
+            title="+ Import"
+            variant="outline"
+            onPress={handleImportPress}
+            loading={isScanning}
+            style={styles.importBtn}
+          />
+
+          <AppButton
+            title="+ Scan"
+            variant="primary"
+            onPress={handleScanPress}
+            loading={isScanning}
+            style={styles.scanBtn}
+          />
+        </View>
       </View>
 
       {/* Processing Indicator Banner */}
@@ -225,14 +300,24 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
               No documents yet
             </AppText>
             <AppText variant="bodySmall" color={colors.textMuted} style={{ textAlign: 'center', marginBottom: 20 }}>
-              Tap "+ Scan" to capture pages with auto edge detection, shadow removal, and instant PDF export.
+              Scan physical documents with camera auto-edge detection, or import photos from your gallery.
             </AppText>
-            <AppButton
-              title="Start Scanning"
-              variant="outline"
-              onPress={handleScanPress}
-              loading={isScanning}
-            />
+            <View style={styles.emptyActionsRow}>
+              <AppButton
+                title="Import Photos"
+                variant="outline"
+                onPress={handleImportPress}
+                loading={isScanning}
+                style={{ flex: 1, marginRight: 8, minHeight: 48 }}
+              />
+              <AppButton
+                title="Start Scanning"
+                variant="primary"
+                onPress={handleScanPress}
+                loading={isScanning}
+                style={{ flex: 1, marginLeft: 8, minHeight: 48 }}
+              />
+            </View>
 
             {/* Studio Cross-Promotion Box */}
             <Pressable
@@ -269,6 +354,14 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         onShare={handleShare}
         onDelete={handleDelete}
       />
+
+      {/* Settings & Privacy Disclosures Modal */}
+      <SettingsModal
+        visible={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onClearAllData={handleClearAllData}
+        documentCount={documents.length}
+      />
     </ScreenContainer>
   );
 };
@@ -280,10 +373,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  scanBtn: {
-    minHeight: 40,
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  importBtn: {
+    minHeight: 44,
     paddingVertical: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
+    marginRight: 8,
+  },
+  scanBtn: {
+    minHeight: 44,
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+  },
+  emptyActionsRow: {
+    flexDirection: 'row',
+    width: '100%',
+    maxWidth: 360,
   },
   processingBanner: {
     flexDirection: 'row',
@@ -308,7 +425,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 32,
+    paddingHorizontal: 24,
     paddingTop: 40,
   },
   studioPromotionBox: {
@@ -319,6 +436,7 @@ const styles = StyleSheet.create({
     borderColor: '#30363D',
   },
 });
+
 
 
 

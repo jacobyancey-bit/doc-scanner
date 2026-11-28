@@ -33,12 +33,23 @@ export class PDFService {
         encoding: FileSystem.EncodingType.Base64,
       });
 
-      // Embed image (handles both JPG and PNG)
+      // Embed image with magic-byte detection and cross-format fallback
       let embeddedImage;
-      if (page.imageUri.toLowerCase().endsWith('.png')) {
-        embeddedImage = await pdfDoc.embedPng(imageBase64);
+      const isPngMagic = imageBase64.startsWith('iVBORw0KGgo');
+      const isJpgMagic = imageBase64.startsWith('/9j/');
+
+      if (isPngMagic || (!isJpgMagic && page.imageUri.toLowerCase().endsWith('.png'))) {
+        try {
+          embeddedImage = await pdfDoc.embedPng(imageBase64);
+        } catch {
+          embeddedImage = await pdfDoc.embedJpg(imageBase64);
+        }
       } else {
-        embeddedImage = await pdfDoc.embedJpg(imageBase64);
+        try {
+          embeddedImage = await pdfDoc.embedJpg(imageBase64);
+        } catch {
+          embeddedImage = await pdfDoc.embedPng(imageBase64);
+        }
       }
 
       // Add a page that matches image dimensions
@@ -105,6 +116,32 @@ export class PDFService {
       }
     } catch (error) {
       console.warn('Physical file shredding notice:', error);
+    }
+  }
+
+  /**
+   * Physically shreds all stored PDFs and cached images in the document directory.
+   */
+  static async shredAllStorage(): Promise<void> {
+    try {
+      const docDir = FileSystem.documentDirectory;
+      if (!docDir) return;
+
+      const files = await FileSystem.readDirectoryAsync(docDir);
+      for (const file of files) {
+        if (
+          file.endsWith('.pdf') ||
+          file.endsWith('.jpg') ||
+          file.endsWith('.jpeg') ||
+          file.endsWith('.png')
+        ) {
+          await FileSystem.deleteAsync(`${docDir}${file}`, { idempotent: true });
+        }
+      }
+    } catch (err) {
+      if (__DEV__) {
+        console.warn('PDFService.shredAllStorage error:', err);
+      }
     }
   }
 

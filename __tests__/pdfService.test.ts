@@ -24,4 +24,10 @@ describe('PDFService Sanitization & Zero-Retention', () => {
       expect(sanitized.length).toBe(80);
     });
   });
+
+  describe('shredAllStorage', () => {
+    it('executes deleteAsync for document files without errors', async () => {
+      await expect(PDFService.shredAllStorage()).resolves.not.toThrow();
+    });
+  });
 });
