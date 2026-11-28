@@ -1,26 +1,34 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   FlatList,
   StyleSheet,
   Alert,
   ActivityIndicator,
-  Pressable,
   Linking,
+  Pressable,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { useTheme } from '../tokens';
-import { ScannedDocument } from '../types/document';
-import { ScreenContainer } from '../components/common/ScreenContainer';
+import {
+  ScannedDocument,
+  DocumentCategory,
+  DOCUMENT_CATEGORIES,
+} from '../types/document';
+import { SubscriptionState } from '../types/subscription';
 import { AppText } from '../components/common/AppText';
+import { ScreenContainer } from '../components/common/ScreenContainer';
 import { DocumentCard } from '../components/scanner/DocumentCard';
 import { DocumentViewerModal } from '../components/scanner/DocumentViewerModal';
 import { SettingsModal } from '../components/scanner/SettingsModal';
+import { PaywallModal } from '../components/scanner/PaywallModal';
 import { ScannerService } from '../services/scannerService';
 import { ImagePickerService } from '../services/imagePickerService';
-import { PDFService } from '../services/pdfService';
+import { PDFService, PDFQuality } from '../services/pdfService';
 import { StorageService } from '../services/storageService';
 import { DeepLinkService, WebSessionTrigger } from '../services/deepLinkService';
+import { SubscriptionService } from '../services/subscriptionService';
 
 export interface DocumentListScreenProps {
   activeWebSession?: WebSessionTrigger | null;
@@ -40,8 +48,14 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<ScannedDocument | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isPaywallOpen, setIsPaywallOpen] = useState(false);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<DocumentCategory | 'All'>('All');
+  const [subscriptionState, setSubscriptionState] = useState<SubscriptionState>({
+    isPro: false,
+    tier: 'free',
+  });
 
-  // Load saved documents and clean orphaned temp files on app start
+  // Load saved documents, clean temp files, and initialize subscription state
   useEffect(() => {
     let isMounted = true;
     const initializeData = async () => {
@@ -55,14 +69,36 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
           console.warn('Could not load stored documents:', err);
         }
       }
+
+      const subState = await SubscriptionService.initialize();
+      if (isMounted) {
+        setSubscriptionState(subState);
+      }
+
       await PDFService.cleanupOrphanedFiles();
     };
 
     initializeData();
+
+    const unsubscribe = SubscriptionService.subscribe((state) => {
+      if (isMounted) {
+        setSubscriptionState(state);
+      }
+    });
+
     return () => {
       isMounted = false;
+      unsubscribe();
     };
   }, []);
+
+  // Filtered documents by category
+  const filteredDocuments = useMemo(() => {
+    if (selectedCategoryFilter === 'All') {
+      return documents;
+    }
+    return documents.filter((doc) => doc.category === selectedCategoryFilter);
+  }, [documents, selectedCategoryFilter]);
 
   const handleScanPress = async () => {
     setIsProcessing(true);
@@ -144,8 +180,8 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
       const msg = error?.message?.toLowerCase() || '';
       if (msg.includes('permission')) {
         Alert.alert(
-          'Photo Access Required',
-          'Gallery permission is needed to import photos. Please enable it in device settings.',
+          'Gallery Permission Required',
+          'Photo library access is needed to import photos. Please enable permission in app settings.',
           [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Open Settings', onPress: () => Linking.openSettings() },
@@ -160,13 +196,24 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
     }
   };
 
-  const handleShare = async (doc: ScannedDocument) => {
+  const handleShare = async (
+    doc: ScannedDocument,
+    options?: { quality?: PDFQuality; watermarkText?: string }
+  ) => {
     try {
-      if (doc.pdfUri) {
+      if (options?.quality === 'hd') {
+        setProcessingStatus('Compiling Ultra-HD PDF...');
+        const hdPdfUri = await PDFService.createPDFFromPages(doc.pages, `${doc.title}_HD`, {
+          quality: 'hd',
+        });
+        await PDFService.sharePDF(hdPdfUri, `Share ${doc.title} (Ultra-HD)`);
+      } else if (doc.pdfUri) {
         await PDFService.sharePDF(doc.pdfUri, `Share ${doc.title}`);
       } else {
         setProcessingStatus('Compiling PDF...');
-        const newPdfUri = await PDFService.createPDFFromPages(doc.pages, doc.title);
+        const newPdfUri = await PDFService.createPDFFromPages(doc.pages, doc.title, {
+          quality: 'standard',
+        });
         doc.pdfUri = newPdfUri;
         await StorageService.updateDocument(doc);
         await PDFService.sharePDF(newPdfUri, `Share ${doc.title}`);
@@ -206,6 +253,30 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
     }
   };
 
+  const handleUpdateCategory = async (documentId: string, category: DocumentCategory) => {
+    const docToUpdate = documents.find((d) => d.id === documentId);
+    if (!docToUpdate) return;
+
+    const updatedDoc: ScannedDocument = { ...docToUpdate, category: category || undefined };
+    await StorageService.updateDocument(updatedDoc);
+    setDocuments((prev) => prev.map((d) => (d.id === documentId ? updatedDoc : d)));
+    if (selectedDoc?.id === documentId) {
+      setSelectedDoc(updatedDoc);
+    }
+  };
+
+  const handleUpdateNotes = async (documentId: string, notes: string) => {
+    const docToUpdate = documents.find((d) => d.id === documentId);
+    if (!docToUpdate) return;
+
+    const updatedDoc: ScannedDocument = { ...docToUpdate, notes: notes || undefined };
+    await StorageService.updateDocument(updatedDoc);
+    setDocuments((prev) => prev.map((d) => (d.id === documentId ? updatedDoc : d)));
+    if (selectedDoc?.id === documentId) {
+      setSelectedDoc(updatedDoc);
+    }
+  };
+
   const handleOpenStudioLink = async () => {
     try {
       const supported = await Linking.canOpenURL(STUDIO_PLAY_STORE_URL);
@@ -234,51 +305,125 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
           </View>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Settings and privacy disclosures"
-          onPress={() => setIsSettingsOpen(true)}
-          hitSlop={12}
-          style={({ pressed }) => [
-            styles.settingsBtn,
-            {
-              backgroundColor: colors.surfaceVariant,
-              borderColor: colors.border,
-              opacity: pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <AppText variant="caption" color={colors.textPrimary} style={{ fontWeight: '600' }}>
-            Settings
-          </AppText>
-        </Pressable>
+        <View style={styles.headerRight}>
+          {subscriptionState.isPro ? (
+            <View style={[styles.proBadge, { backgroundColor: colors.surfaceVariant, borderColor: colors.primary }]}>
+              <AppText variant="caption" color={colors.primary} style={{ fontWeight: '800', fontSize: 11 }}>
+                PRO
+              </AppText>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Upgrade to DocScanner Pro"
+              onPress={() => setIsPaywallOpen(true)}
+              hitSlop={8}
+              style={[styles.upgradePill, { backgroundColor: colors.primary, marginRight: spacing.sm }]}
+            >
+              <AppText variant="caption" color="#0F172A" style={{ fontWeight: '800', fontSize: 11 }}>
+                GO PRO
+              </AppText>
+            </Pressable>
+          )}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Settings and privacy disclosures"
+            onPress={() => setIsSettingsOpen(true)}
+            hitSlop={12}
+            style={({ pressed }) => [
+              styles.settingsBtn,
+              {
+                backgroundColor: colors.surfaceVariant,
+                borderColor: colors.border,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <AppText variant="bodySmall" color={colors.textPrimary} style={{ fontWeight: '600' }}>
+              Settings
+            </AppText>
+          </Pressable>
+        </View>
       </View>
 
-      {/* Processing Status Banner */}
-      {Boolean(processingStatus) && (
+      {/* Category Filter Chips Bar */}
+      <View style={[styles.filterBar, { borderBottomColor: colors.border, paddingVertical: spacing.xs }]}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.md }}>
+          <Pressable
+            onPress={() => setSelectedCategoryFilter('All')}
+            style={[
+              styles.filterChip,
+              {
+                backgroundColor: selectedCategoryFilter === 'All' ? colors.primary : colors.surfaceVariant,
+                borderColor: selectedCategoryFilter === 'All' ? colors.primary : colors.border,
+                borderRadius: radii.sm,
+              },
+            ]}
+          >
+            <AppText
+              variant="caption"
+              color={selectedCategoryFilter === 'All' ? '#0F172A' : colors.textSecondary}
+              style={{ fontWeight: selectedCategoryFilter === 'All' ? '800' : '600' }}
+            >
+              All ({documents.length})
+            </AppText>
+          </Pressable>
+
+          {DOCUMENT_CATEGORIES.map((cat) => {
+            const isSelected = selectedCategoryFilter === cat;
+            const count = documents.filter((d) => d.category === cat).length;
+            return (
+              <Pressable
+                key={cat}
+                onPress={() => setSelectedCategoryFilter(cat)}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: isSelected ? colors.primary : colors.surfaceVariant,
+                    borderColor: isSelected ? colors.primary : colors.border,
+                    borderRadius: radii.sm,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  color={isSelected ? '#0F172A' : colors.textSecondary}
+                  style={{ fontWeight: isSelected ? '800' : '600' }}
+                >
+                  {cat} {count > 0 ? `(${count})` : ''}
+                </AppText>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Processing Banner */}
+      {isProcessing && (
         <View style={[styles.processingBanner, { backgroundColor: colors.surfaceVariant }]}>
           <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 8 }} />
-          <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600' }}>
-            {processingStatus}
+          <AppText variant="bodySmall" color={colors.textPrimary} style={{ fontWeight: '600' }}>
+            {processingStatus || 'Processing...'}
           </AppText>
         </View>
       )}
 
-      {/* Active Web Session Notification */}
-      {Boolean(activeWebSession?.sessionId) && (
-        <View style={[styles.webNotice, { backgroundColor: '#131B2E', marginHorizontal: spacing.md, marginTop: spacing.sm }]}>
-          <AppText variant="bodySmall" color={colors.primary} style={{ fontWeight: '600' }}>
-            Connected to Web Session: {activeWebSession?.sessionId?.slice(0, 8)}...
+      {/* Active Web Sync Pairing Notice */}
+      {Boolean(activeWebSession) && (
+        <View style={[styles.webNotice, { marginHorizontal: spacing.lg, marginTop: spacing.md, backgroundColor: colors.surfaceVariant }]}>
+          <AppText variant="titleSmall" color={colors.primary} style={{ fontWeight: '700' }}>
+            Web Pairing Active
           </AppText>
           <AppText variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
-            Next scan will be sent directly to your website.
+            Session #{activeWebSession?.sessionId?.slice(0, 8)}... Your next scan or import will automatically sync to your browser.
           </AppText>
         </View>
       )}
 
       {/* Document List */}
       <FlatList
-        data={documents}
+        data={filteredDocuments}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <DocumentCard
@@ -288,56 +433,82 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
             onDelete={() => handleDelete(item)}
           />
         )}
-        contentContainerStyle={[styles.listContent, { padding: spacing.md, paddingBottom: 130 }]}
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingHorizontal: spacing.lg,
+            paddingTop: spacing.md,
+            paddingBottom: 130, // 130dp so list items & promo card never collide with bottom floating action dock
+          },
+        ]}
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <AppText variant="titleMedium" color={colors.textPrimary} style={{ marginTop: 16, marginBottom: 6 }}>
-              No Scanned Documents
-            </AppText>
-            <AppText variant="bodySmall" color={colors.textSecondary} style={{ textAlign: 'center', lineHeight: 20, maxWidth: 300 }}>
-              Use the buttons below to scan paper documents with auto-edge detection, or import photos from your device.
-            </AppText>
-
-            {/* Studio Cross-Promotion Box */}
+          !isProcessing ? (
+            <View style={styles.emptyContainer}>
+              <View style={[styles.emptyIconCircle, { backgroundColor: colors.surfaceVariant }]}>
+                <AppText variant="titleMedium" color={colors.textSecondary} style={{ fontWeight: '700' }}>
+                  DOCS
+                </AppText>
+              </View>
+              <AppText variant="titleMedium" style={{ marginTop: 16 }}>
+                {selectedCategoryFilter === 'All' ? 'No Scanned Documents' : `No ${selectedCategoryFilter} Documents`}
+              </AppText>
+              <AppText
+                variant="bodySmall"
+                color={colors.textSecondary}
+                style={{ textAlign: 'center', marginTop: 8, paddingHorizontal: 20 }}
+              >
+                {selectedCategoryFilter === 'All'
+                  ? 'Tap "Scan Document" or "Import Photos" below to capture contracts, receipts, or notes.'
+                  : `Assign the "${selectedCategoryFilter}" tag in the document viewer to see files here.`}
+              </AppText>
+            </View>
+          ) : null
+        }
+        ListFooterComponent={
+          documents.length > 0 ? (
             <Pressable
               accessibilityRole="link"
-              accessibilityLabel="View Dangling Dice Studios apps on Google Play"
+              accessibilityLabel="Visit Dangling Dice Studios on Google Play"
               onPress={handleOpenStudioLink}
-              style={({ pressed }) => [
+              style={[
                 styles.studioPromotionBox,
                 {
                   backgroundColor: colors.surfaceVariant,
-                  borderRadius: radii.md,
                   borderColor: colors.border,
-                  opacity: pressed ? 0.75 : 1,
+                  borderRadius: radii.md,
                 },
               ]}
             >
-              <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600' }}>
+              <AppText variant="titleSmall" color={colors.textPrimary} style={{ fontWeight: '700' }}>
                 Dangling Dice Studios
               </AppText>
-              <AppText variant="caption" color={colors.textSecondary} style={{ textAlign: 'center', marginTop: 4, fontSize: 11 }}>
-                Explore Tutor Calculator, Beats & more privacy-first utilities on Google Play.
+              <AppText
+                variant="caption"
+                color={colors.textSecondary}
+                style={{ textAlign: 'center', marginTop: 4, lineHeight: 18 }}
+              >
+                Explore Tutor Calculator, Beats & more privacy-first utilities on Google Play
+              </AppText>
+              <AppText variant="caption" color={colors.primary} style={{ marginTop: 6, fontWeight: '700' }}>
+                View All Apps on Google Play
               </AppText>
             </Pressable>
-          </View>
+          ) : null
         }
       />
 
-      {/* Floating Action Dock */}
-      <View style={[styles.fabDock, { ...elevations[4] }]}>
-        {/* Gallery / Import Button */}
+      {/* Floating Action Dock (Adobe Scan Ergonomics) */}
+      <View style={[styles.fabDock, elevations[4]]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Import photos from gallery"
+          accessibilityLabel="Import existing photos from gallery"
           onPress={handleImportPress}
           disabled={isProcessing}
           style={({ pressed }) => [
             styles.fabSecondary,
             {
-              backgroundColor: colors.surfaceVariant,
+              backgroundColor: pressed ? colors.surface : colors.surfaceVariant,
               borderColor: colors.border,
-              opacity: pressed ? 0.8 : 1,
             },
           ]}
         >
@@ -346,22 +517,20 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
           </AppText>
         </Pressable>
 
-        {/* Primary Camera Scan Button */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Scan document with camera"
+          accessibilityLabel="Scan new physical document with camera"
           onPress={handleScanPress}
           disabled={isProcessing}
           style={({ pressed }) => [
             styles.fabPrimary,
             {
-              backgroundColor: colors.primary,
-              opacity: pressed ? 0.85 : 1,
+              backgroundColor: pressed ? '#0284C7' : colors.primary,
             },
           ]}
         >
-          <AppText variant="bodyMedium" color={colors.onPrimary} style={styles.fabPrimaryText}>
-            Scan Document
+          <AppText variant="button" color="#0F172A" style={styles.fabPrimaryText}>
+            + Scan Document
           </AppText>
         </Pressable>
       </View>
@@ -374,14 +543,33 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         onRename={handleRename}
         onShare={handleShare}
         onDelete={handleDelete}
+        onUpdateCategory={handleUpdateCategory}
+        onUpdateNotes={handleUpdateNotes}
+        onOpenPaywall={() => setIsPaywallOpen(true)}
+        isPro={subscriptionState.isPro}
       />
 
-      {/* Settings & Privacy Disclosures Modal */}
+      {/* Settings & Privacy Modal */}
       <SettingsModal
         visible={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         onClearAllData={handleClearAllData}
         documentCount={documents.length}
+        subscriptionState={subscriptionState}
+        onOpenPaywall={() => setIsPaywallOpen(true)}
+        onSubscriptionUpdated={() => {
+          setSubscriptionState(SubscriptionService.getState());
+        }}
+      />
+
+      {/* Pro Paywall Modal */}
+      <PaywallModal
+        visible={isPaywallOpen}
+        onClose={() => setIsPaywallOpen(false)}
+        subscriptionState={subscriptionState}
+        onSubscriptionUpdated={() => {
+          setSubscriptionState(SubscriptionService.getState());
+        }}
       />
     </ScreenContainer>
   );
@@ -398,6 +586,10 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
     justifyContent: 'center',
   },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   brandTitle: {
     fontWeight: '700',
     fontSize: 20,
@@ -407,6 +599,18 @@ const styles = StyleSheet.create({
     marginTop: 2,
     alignSelf: 'flex-start',
   },
+  upgradePill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  proBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: 1,
+    marginRight: 8,
+  },
   settingsBtn: {
     paddingHorizontal: 14,
     height: 38,
@@ -414,6 +618,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  filterBar: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  filterChip: {
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    marginRight: 8,
   },
   processingBanner: {
     flexDirection: 'row',
@@ -449,7 +662,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     width: '100%',
     borderWidth: 1,
-    marginTop: 60,
+    marginTop: 40,
   },
   // Floating Action Dock (Adobe Scan ergonomics)
   fabDock: {

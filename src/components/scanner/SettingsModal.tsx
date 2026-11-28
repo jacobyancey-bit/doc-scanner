@@ -12,12 +12,17 @@ import {
 import { useTheme } from '../../tokens';
 import { AppText } from '../common/AppText';
 import { AppButton } from '../common/AppButton';
+import { SubscriptionState } from '../../types/subscription';
+import { SubscriptionService } from '../../services/subscriptionService';
 
 export interface SettingsModalProps {
   visible: boolean;
   onClose: () => void;
   onClearAllData: () => Promise<void>;
   documentCount: number;
+  subscriptionState: SubscriptionState;
+  onOpenPaywall: () => void;
+  onSubscriptionUpdated?: () => void;
 }
 
 const STUDIO_PLAY_STORE_URL = 'https://play.google.com/store/apps/dev?id=7874983050116812838';
@@ -27,15 +32,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onClearAllData,
   documentCount,
+  subscriptionState,
+  onOpenPaywall,
+  onSubscriptionUpdated,
 }) => {
   const { colors, spacing, radii } = useTheme();
   const [snackbar, setSnackbar] = useState<{ title: string; message: string } | null>(null);
+  const [isRestoring, setIsRestoring] = useState(false);
 
   const handleOpenLink = async (url: string) => {
     try {
       await Linking.openURL(url);
     } catch {
       Alert.alert('Notice', 'Unable to open browser link.');
+    }
+  };
+
+  const handleRestorePurchases = async () => {
+    setIsRestoring(true);
+    try {
+      const result = await SubscriptionService.restorePurchases();
+      if (result.success) {
+        onSubscriptionUpdated?.();
+        Alert.alert('Purchases Restored', result.message);
+      } else {
+        Alert.alert('Restore Purchases', result.message);
+      }
+    } catch {
+      Alert.alert('Restore Error', 'Could not reach Google Play store.');
+    } finally {
+      setIsRestoring(false);
     }
   };
 
@@ -96,6 +122,61 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </View>
 
         <ScrollView contentContainerStyle={[styles.content, { padding: spacing.lg }]}>
+          {/* Subscription / Pro Tier Card */}
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: subscriptionState.isPro ? colors.surface : colors.surfaceVariant,
+                borderColor: subscriptionState.isPro ? colors.primary : colors.border,
+                borderRadius: radii.md,
+                padding: spacing.md,
+                marginBottom: spacing.lg,
+              },
+            ]}
+          >
+            <View style={styles.proCardHeader}>
+              <View>
+                <AppText variant="titleSmall" style={{ fontWeight: '800' }}>
+                  {subscriptionState.isPro ? 'DOCSCANNER PRO' : 'FREE EDITION'}
+                </AppText>
+                <AppText variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
+                  {subscriptionState.isPro
+                    ? `Active Plan: ${subscriptionState.activePlan?.toUpperCase() || 'PRO'}`
+                    : 'Standard quality • Unlimited scans'}
+                </AppText>
+              </View>
+              <Pressable
+                onPress={onOpenPaywall}
+                style={[
+                  styles.upgradeBtn,
+                  {
+                    backgroundColor: subscriptionState.isPro ? colors.surfaceVariant : colors.primary,
+                    borderRadius: radii.sm,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  color={subscriptionState.isPro ? colors.textPrimary : '#0F172A'}
+                  style={{ fontWeight: '800' }}
+                >
+                  {subscriptionState.isPro ? 'Manage' : 'Upgrade'}
+                </AppText>
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={handleRestorePurchases}
+              disabled={isRestoring}
+              style={{ marginTop: spacing.sm, alignSelf: 'flex-start' }}
+            >
+              <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600' }}>
+                {isRestoring ? 'Restoring...' : 'Restore Existing Purchases'}
+              </AppText>
+            </Pressable>
+          </View>
+
           {/* Privacy Guarantee Card */}
           <View style={[styles.card, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, borderRadius: radii.md, padding: spacing.md }]}>
             <AppText variant="titleSmall" color={colors.success} style={{ marginBottom: 6 }}>
@@ -166,7 +247,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </AppText>
             <AppButton
               title="Shred All Document Data"
-              variant="danger"
+              variant="outline"
               onPress={handleShredAllPrompt}
               style={{ minHeight: 48 }}
             />
@@ -180,18 +261,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <AppText variant="bodySmall" color={colors.textPrimary} style={{ fontWeight: '700', marginBottom: 2 }}>
                 {snackbar?.title}
               </AppText>
-              <AppText variant="caption" color={colors.textSecondary} style={{ lineHeight: 17 }}>
+              <AppText variant="caption" color={colors.textSecondary} style={{ lineHeight: 16 }}>
                 {snackbar?.message}
               </AppText>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Dismiss snackbar"
+              accessibilityLabel="Dismiss notice"
               onPress={() => setSnackbar(null)}
-              hitSlop={12}
-              style={styles.snackbarActionBtn}
+              hitSlop={8}
+              style={styles.snackbarDismissBtn}
             >
-              <AppText variant="bodySmall" color={colors.primary} style={{ fontWeight: '700' }}>
+              <AppText variant="caption" color={colors.primary} style={{ fontWeight: '700' }}>
                 OK
               </AppText>
             </Pressable>
@@ -207,27 +288,32 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   header: {
+    height: 52,
+    borderBottomWidth: 1,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'space-between',
   },
   closeBtn: {
-    minWidth: 48,
-    minHeight: 48,
-    alignItems: 'center',
+    minHeight: 44,
     justifyContent: 'center',
   },
   content: {
-    paddingBottom: 90,
+    paddingBottom: 40,
   },
   card: {
     borderWidth: 1,
   },
-  section: {
-    width: '100%',
+  proCardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
+  upgradeBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  section: {},
   linkRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -244,12 +330,12 @@ const styles = StyleSheet.create({
   },
   snackbarContainer: {
     position: 'absolute',
-    bottom: 20,
+    bottom: 24,
     left: 16,
     right: 16,
-    borderRadius: 10,
-    padding: 14,
+    borderRadius: 8,
     borderWidth: 1,
+    padding: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -263,12 +349,8 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 12,
   },
-  snackbarActionBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
+  snackbarDismissBtn: {
+    paddingVertical: 4,
     paddingHorizontal: 8,
   },
 });
-

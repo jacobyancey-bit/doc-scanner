@@ -57,13 +57,28 @@ export const DocumentCard: React.FC<DocumentCardProps> = ({
         )}
 
         <View style={styles.metaCol}>
-          <AppText variant="titleSmall" numberOfLines={1}>
-            {document.title}
-          </AppText>
+          <View style={styles.titleRow}>
+            <AppText variant="titleSmall" numberOfLines={1} style={{ flex: 1 }}>
+              {document.title}
+            </AppText>
+            {Boolean(document.category) && (
+              <View style={[styles.categoryBadge, { backgroundColor: colors.surfaceVariant, borderColor: colors.border }]}>
+                <AppText variant="caption" color={colors.primary} style={{ fontSize: 10, fontWeight: '700' }}>
+                  {document.category?.toUpperCase()}
+                </AppText>
+              </View>
+            )}
+          </View>
 
           <AppText variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
             {formattedDate} • {document.pageCount} {document.pageCount === 1 ? 'page' : 'pages'}
           </AppText>
+
+          {Boolean(document.notes) && (
+            <AppText variant="caption" color={colors.textMuted} numberOfLines={1} style={{ marginTop: 2, fontStyle: 'italic' }}>
+              "{document.notes}"
+            </AppText>
+          )}
 
           {document.syncStatus === 'synced' && (
             <View style={[styles.syncBadge, { backgroundColor: colors.surfaceVariant }]}>
@@ -104,12 +119,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   thumbnail: {
-    width: 64,
-    height: 84,
-    marginRight: 14,
+    width: 60,
+    height: 80,
+    marginRight: 12,
   },
   metaCol: {
     flex: 1,
+    justifyContent: 'center',
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  categoryBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    marginLeft: 6,
   },
   syncBadge: {
     alignSelf: 'flex-start',
@@ -121,14 +149,11 @@ const styles = StyleSheet.create({
   actionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 10,
+    marginTop: 8,
   },
   actionBtn: {
-    minHeight: 48,
-    minWidth: 48,
-    justifyContent: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 14,
+    minHeight: 44,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
   },
 });
-

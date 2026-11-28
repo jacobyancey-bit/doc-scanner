@@ -10,11 +10,13 @@ import {
   Alert,
   Dimensions,
   SafeAreaView,
+  ScrollView,
 } from 'react-native';
-import { ScannedDocument } from '../../types/document';
+import { ScannedDocument, DocumentCategory, DOCUMENT_CATEGORIES } from '../../types/document';
 import { useTheme } from '../../tokens';
 import { AppText } from '../common/AppText';
 import { AppButton } from '../common/AppButton';
+import { PDFQuality } from '../../services/pdfService';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -23,8 +25,15 @@ export interface DocumentViewerModalProps {
   document: ScannedDocument | null;
   onClose: () => void;
   onRename: (documentId: string, newTitle: string) => void;
-  onShare: (document: ScannedDocument) => void;
+  onShare: (
+    document: ScannedDocument,
+    options?: { quality?: PDFQuality; watermarkText?: string }
+  ) => void;
   onDelete: (document: ScannedDocument) => void;
+  onUpdateCategory?: (documentId: string, category: DocumentCategory) => void;
+  onUpdateNotes?: (documentId: string, notes: string) => void;
+  onOpenPaywall?: () => void;
+  isPro?: boolean;
 }
 
 export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
@@ -34,17 +43,25 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
   onRename,
   onShare,
   onDelete,
+  onUpdateCategory,
+  onUpdateNotes,
+  onOpenPaywall,
+  isPro = false,
 }) => {
   const { colors, spacing, radii } = useTheme();
   const [activePageIndex, setActivePageIndex] = useState(0);
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [titleInput, setTitleInput] = useState('');
+  const [notesInput, setNotesInput] = useState('');
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
 
   useEffect(() => {
     if (document) {
       setTitleInput(document.title);
+      setNotesInput(document.notes || '');
       setActivePageIndex(0);
       setIsEditingTitle(false);
+      setIsEditingNotes(false);
     }
   }, [document]);
 
@@ -52,9 +69,10 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
     return null;
   }
 
-  const pageUris = document.pages && document.pages.length > 0
-    ? document.pages.map((p) => p.imageUri)
-    : [];
+  const pageUris =
+    document.pages && document.pages.length > 0
+      ? document.pages.map((p) => p.imageUri)
+      : [];
 
   const handleSaveTitle = () => {
     const trimmed = titleInput.trim();
@@ -62,6 +80,35 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
       onRename(document.id, trimmed);
     }
     setIsEditingTitle(false);
+  };
+
+  const handleSaveNotes = () => {
+    onUpdateNotes?.(document.id, notesInput.trim());
+    setIsEditingNotes(false);
+  };
+
+  const handleSelectCategory = (cat: DocumentCategory) => {
+    if (document.category === cat) {
+      // Unselect
+      onUpdateCategory?.(document.id, '' as any);
+    } else {
+      onUpdateCategory?.(document.id, cat);
+    }
+  };
+
+  const handleShareHd = () => {
+    if (!isPro) {
+      Alert.alert(
+        'DocScanner Pro Feature',
+        'Ultra-HD Archival 300 DPI PDF export is a Pro benefit. Upgrade to export in maximum resolution.',
+        [
+          { text: 'Maybe Later', style: 'cancel' },
+          { text: 'View Pro Plans', onPress: () => onOpenPaywall?.() },
+        ]
+      );
+      return;
+    }
+    onShare(document, { quality: 'hd' });
   };
 
   const handleDeletePrompt = () => {
@@ -99,7 +146,9 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
             hitSlop={12}
             style={styles.closeBtn}
           >
-            <AppText variant="bodySmall" color={colors.textSecondary} style={{ fontWeight: '600' }}>Close</AppText>
+            <AppText variant="bodySmall" color={colors.textSecondary} style={{ fontWeight: '600' }}>
+              Close
+            </AppText>
           </Pressable>
 
           <View style={styles.titleContainer}>
@@ -142,9 +191,42 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
               </Pressable>
             )}
             <AppText variant="caption" color={colors.textMuted}>
-              {new Date(document.createdAt).toLocaleDateString()} • {pageUris.length} {pageUris.length === 1 ? 'page' : 'pages'}
+              {new Date(document.createdAt).toLocaleDateString()} • {pageUris.length}{' '}
+              {pageUris.length === 1 ? 'page' : 'pages'}
             </AppText>
           </View>
+        </View>
+
+        {/* Category Tag Chips */}
+        <View style={[styles.categoriesBar, { borderBottomColor: colors.border, paddingVertical: spacing.xs }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: spacing.md }}>
+            {DOCUMENT_CATEGORIES.map((cat) => {
+              const isSelected = document.category === cat;
+              return (
+                <Pressable
+                  key={cat}
+                  onPress={() => handleSelectCategory(cat)}
+                  style={[
+                    styles.catChip,
+                    {
+                      backgroundColor: isSelected ? colors.primary : colors.surfaceVariant,
+                      borderColor: isSelected ? colors.primary : colors.border,
+                      borderRadius: radii.sm,
+                      marginRight: spacing.xs,
+                    },
+                  ]}
+                >
+                  <AppText
+                    variant="caption"
+                    color={isSelected ? '#0F172A' : colors.textSecondary}
+                    style={{ fontWeight: isSelected ? '700' : '500' }}
+                  >
+                    {cat}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
 
         {/* Page Carousel / Image Preview */}
@@ -190,19 +272,75 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
           )}
         </View>
 
+        {/* Notes & Annotations Section */}
+        <View style={[styles.notesSection, { backgroundColor: colors.surfaceVariant, borderTopColor: colors.border, padding: spacing.sm }]}>
+          <View style={styles.notesHeader}>
+            <AppText variant="caption" color={colors.textSecondary} style={{ fontWeight: '700' }}>
+              PRIVATE NOTES & DETAILS
+            </AppText>
+            {isEditingNotes ? (
+              <Pressable onPress={handleSaveNotes} hitSlop={8}>
+                <AppText variant="caption" color={colors.primary} style={{ fontWeight: '700' }}>
+                  Save Note
+                </AppText>
+              </Pressable>
+            ) : (
+              <Pressable onPress={() => setIsEditingNotes(true)} hitSlop={8}>
+                <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600' }}>
+                  {document.notes ? 'Edit Note' : '+ Add Note'}
+                </AppText>
+              </Pressable>
+            )}
+          </View>
+
+          {isEditingNotes ? (
+            <TextInput
+              value={notesInput}
+              onChangeText={setNotesInput}
+              placeholder="Add expense amounts, invoice #, or notes..."
+              placeholderTextColor={colors.textMuted}
+              multiline
+              numberOfLines={2}
+              style={[
+                styles.notesInput,
+                {
+                  color: colors.textPrimary,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+          ) : document.notes ? (
+            <AppText variant="bodySmall" color={colors.textPrimary} style={{ marginTop: 2 }}>
+              {document.notes}
+            </AppText>
+          ) : (
+            <AppText variant="caption" color={colors.textMuted} style={{ marginTop: 2, fontStyle: 'italic' }}>
+              No private notes attached to this scan.
+            </AppText>
+          )}
+        </View>
+
         {/* Bottom Actions Bar */}
         <View style={[styles.footer, { borderTopColor: colors.border, padding: spacing.md }]}>
           <AppButton
             title="Delete"
-            variant="danger"
+            variant="outline"
             onPress={handleDeletePrompt}
             style={styles.footerBtn}
           />
-          <View style={{ width: spacing.md }} />
+          <View style={{ width: spacing.sm }} />
+          <AppButton
+            title="Share HD (Pro)"
+            variant="outline"
+            onPress={handleShareHd}
+            style={styles.footerBtn}
+          />
+          <View style={{ width: spacing.sm }} />
           <AppButton
             title="Share PDF"
             variant="primary"
-            onPress={() => onShare(document)}
+            onPress={() => onShare(document, { quality: 'standard' })}
             style={styles.footerBtn}
           />
         </View>
@@ -218,12 +356,12 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   closeBtn: {
-    minWidth: 48,
-    minHeight: 48,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -258,6 +396,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
+  categoriesBar: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  catChip: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
   previewContainer: {
     flex: 1,
     position: 'relative',
@@ -280,13 +426,28 @@ const styles = StyleSheet.create({
   },
   pageBadge: {
     position: 'absolute',
-    bottom: 20,
+    bottom: 12,
     alignSelf: 'center',
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 16,
     borderWidth: 1,
     borderColor: '#30363D',
+  },
+  notesSection: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  notesHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  notesInput: {
+    borderWidth: 1,
+    borderRadius: 6,
+    padding: 6,
+    marginTop: 4,
+    fontSize: 13,
   },
   footer: {
     flexDirection: 'row',
@@ -295,6 +456,6 @@ const styles = StyleSheet.create({
   },
   footerBtn: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 44,
   },
 });

@@ -1,3 +1,20 @@
+export type DocumentCategory =
+  | 'Receipt'
+  | 'Invoice'
+  | 'Contract'
+  | 'ID / Tax'
+  | 'Personal'
+  | 'Other';
+
+export const DOCUMENT_CATEGORIES: DocumentCategory[] = [
+  'Receipt',
+  'Invoice',
+  'Contract',
+  'ID / Tax',
+  'Personal',
+  'Other',
+];
+
 export interface DocumentPage {
   id: string;
   pageNumber: number;
@@ -16,6 +33,8 @@ export interface ScannedDocument {
   pdfUri?: string;
   fileSizeBytes?: number;
   syncStatus: 'local' | 'synced' | 'pending';
+  category?: DocumentCategory;
+  notes?: string;
 }
 
 /**
