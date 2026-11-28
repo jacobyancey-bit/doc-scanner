@@ -99,7 +99,7 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
             hitSlop={12}
             style={styles.closeBtn}
           >
-            <AppText variant="titleSmall" color={colors.textSecondary}>✕</AppText>
+            <AppText variant="bodySmall" color={colors.textSecondary} style={{ fontWeight: '600' }}>Close</AppText>
           </Pressable>
 
           <View style={styles.titleContainer}>
@@ -136,8 +136,8 @@ export const DocumentViewerModal: React.FC<DocumentViewerModalProps> = ({
                 <AppText variant="titleSmall" numberOfLines={1} style={styles.titleText}>
                   {document.title}
                 </AppText>
-                <AppText variant="caption" color={colors.textMuted} style={styles.editPencil}>
-                  ✏️
+                <AppText variant="caption" color={colors.primary} style={styles.editPencil}>
+                  (Edit)
                 </AppText>
               </Pressable>
             )}

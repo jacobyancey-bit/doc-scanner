@@ -228,8 +228,8 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
             DocScanner
           </AppText>
           <View style={styles.pillBadge}>
-            <AppText variant="caption" color={colors.success} style={{ fontSize: 11, fontWeight: '600' }}>
-              🛡️ Zero-Retention
+            <AppText variant="caption" color={colors.success} style={{ fontSize: 11, fontWeight: '600', letterSpacing: 0.5 }}>
+              ZERO-RETENTION • ON-DEVICE
             </AppText>
           </View>
         </View>
@@ -248,7 +248,9 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
             },
           ]}
         >
-          <AppText style={styles.settingsIcon}>⚙</AppText>
+          <AppText variant="caption" color={colors.textPrimary} style={{ fontWeight: '600' }}>
+            Settings
+          </AppText>
         </Pressable>
       </View>
 
@@ -266,7 +268,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
       {Boolean(activeWebSession?.sessionId) && (
         <View style={[styles.webNotice, { backgroundColor: '#131B2E', marginHorizontal: spacing.md, marginTop: spacing.sm }]}>
           <AppText variant="bodySmall" color={colors.primary} style={{ fontWeight: '600' }}>
-            🔗 Connected to Web Session: {activeWebSession?.sessionId?.slice(0, 8)}...
+            Connected to Web Session: {activeWebSession?.sessionId?.slice(0, 8)}...
           </AppText>
           <AppText variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
             Next scan will be sent directly to your website.
@@ -289,15 +291,11 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         contentContainerStyle={[styles.listContent, { padding: spacing.md, paddingBottom: 130 }]}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <View style={[styles.emptyIconCircle, { backgroundColor: colors.surfaceVariant }]}>
-              <AppText style={{ fontSize: 48 }}>📄</AppText>
-            </View>
-
             <AppText variant="titleMedium" color={colors.textPrimary} style={{ marginTop: 16, marginBottom: 6 }}>
               No Scanned Documents
             </AppText>
             <AppText variant="bodySmall" color={colors.textSecondary} style={{ textAlign: 'center', lineHeight: 20, maxWidth: 300 }}>
-              Use the camera button below to scan paper documents with auto-edge detection, or import photos from your device.
+              Use the buttons below to scan paper documents with auto-edge detection, or import photos from your device.
             </AppText>
 
             {/* Studio Cross-Promotion Box */}
@@ -316,7 +314,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
               ]}
             >
               <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600' }}>
-                Dangling Dice Studios™ ↗
+                Dangling Dice Studios
               </AppText>
               <AppText variant="caption" color={colors.textSecondary} style={{ textAlign: 'center', marginTop: 4, fontSize: 11 }}>
                 Explore Tutor Calculator, Beats & more privacy-first utilities on Google Play.
@@ -326,7 +324,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         }
       />
 
-      {/* Adobe Scan-Style Floating Action Dock */}
+      {/* Floating Action Dock */}
       <View style={[styles.fabDock, { ...elevations[4] }]}>
         {/* Gallery / Import Button */}
         <Pressable
@@ -343,9 +341,8 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
             },
           ]}
         >
-          <AppText style={{ fontSize: 18 }}>🖼️</AppText>
-          <AppText variant="caption" color={colors.textPrimary} style={styles.fabSecondaryText}>
-            Import
+          <AppText variant="bodySmall" color={colors.textPrimary} style={styles.fabSecondaryText}>
+            Import Photos
           </AppText>
         </Pressable>
 
@@ -363,7 +360,6 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
             },
           ]}
         >
-          <AppText style={{ fontSize: 20, marginRight: 8 }}>📷</AppText>
           <AppText variant="bodyMedium" color={colors.onPrimary} style={styles.fabPrimaryText}>
             Scan Document
           </AppText>
@@ -412,15 +408,12 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   settingsBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    paddingHorizontal: 14,
+    height: 38,
+    borderRadius: 8,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  settingsIcon: {
-    fontSize: 20,
   },
   processingBanner: {
     flexDirection: 'row',

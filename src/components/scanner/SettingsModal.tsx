@@ -76,7 +76,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             hitSlop={12}
             style={styles.closeBtn}
           >
-            <AppText variant="titleSmall" color={colors.textSecondary}>✕</AppText>
+            <AppText variant="bodySmall" color={colors.textSecondary} style={{ fontWeight: '600' }}>Close</AppText>
           </Pressable>
         </View>
 
@@ -84,7 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {/* Privacy Guarantee Card */}
           <View style={[styles.card, { backgroundColor: colors.surfaceVariant, borderColor: colors.border, borderRadius: radii.md, padding: spacing.md }]}>
             <AppText variant="titleSmall" color={colors.success} style={{ marginBottom: 6 }}>
-              🛡️ Zero-Retention Architecture
+              Zero-Retention Architecture
             </AppText>
             <AppText variant="bodySmall" color={colors.textSecondary} style={{ lineHeight: 20 }}>
               DocScanner operates 100% on-device. Your documents, photos, and PDFs are processed strictly in local device memory and are never transmitted to Dangling Dice Studios servers or third-party cloud engines.
@@ -103,7 +103,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               style={[styles.linkRow, { borderBottomColor: colors.border }]}
             >
               <AppText variant="bodyMedium">Privacy Policy</AppText>
-              <AppText variant="bodySmall" color={colors.textMuted}>↗</AppText>
             </Pressable>
 
             <Pressable
@@ -112,7 +111,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               style={[styles.linkRow, { borderBottomColor: colors.border }]}
             >
               <AppText variant="bodyMedium">Terms of Service</AppText>
-              <AppText variant="bodySmall" color={colors.textMuted}>↗</AppText>
             </Pressable>
 
             <Pressable
@@ -120,8 +118,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onPress={() => handleOpenLink(STUDIO_PLAY_STORE_URL)}
               style={[styles.linkRow, { borderBottomColor: colors.border }]}
             >
-              <AppText variant="bodyMedium">Dangling Dice Studios™ on Google Play</AppText>
-              <AppText variant="bodySmall" color={colors.textMuted}>↗</AppText>
+              <AppText variant="bodyMedium">Dangling Dice Studios on Google Play</AppText>
             </Pressable>
           </View>
 
