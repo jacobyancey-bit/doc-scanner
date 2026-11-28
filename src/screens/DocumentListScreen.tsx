@@ -1,19 +1,24 @@
 import React, { useState, useEffect } from 'react';
-import { View, FlatList, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { View, FlatList, StyleSheet, Alert, ActivityIndicator, Pressable, Linking } from 'react-native';
 import { useTheme } from '../tokens';
 import { ScannedDocument } from '../types/document';
 import { ScreenContainer } from '../components/common/ScreenContainer';
 import { AppText } from '../components/common/AppText';
 import { AppButton } from '../components/common/AppButton';
 import { DocumentCard } from '../components/scanner/DocumentCard';
+import { DocumentViewerModal } from '../components/scanner/DocumentViewerModal';
 import { ScannerService } from '../services/scannerService';
 import { PDFService } from '../services/pdfService';
+import { StorageService } from '../services/storageService';
 import { DeepLinkService, WebSessionTrigger } from '../services/deepLinkService';
 
 export interface DocumentListScreenProps {
   activeWebSession?: WebSessionTrigger | null;
   onClearWebSession?: () => void;
 }
+
+const STUDIO_PLAY_STORE_URL = 'https://play.google.com/store/apps/dev?id=7874983050116812838';
+const STUDIO_FALLBACK_URL = 'https://dangling-dice-studios.com';
 
 export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   activeWebSession,
@@ -23,10 +28,29 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   const [documents, setDocuments] = useState<ScannedDocument[]>([]);
   const [isScanning, setIsScanning] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<ScannedDocument | null>(null);
 
-  // Background cleanup of orphaned temp files on app start
+  // Load saved documents and clean orphaned temp files on app start
   useEffect(() => {
-    PDFService.cleanupOrphanedFiles();
+    let isMounted = true;
+    const initializeData = async () => {
+      try {
+        const stored = await StorageService.loadDocuments();
+        if (isMounted) {
+          setDocuments(stored);
+        }
+      } catch (err) {
+        if (__DEV__) {
+          console.warn('Could not load stored documents:', err);
+        }
+      }
+      await PDFService.cleanupOrphanedFiles();
+    };
+
+    initializeData();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleScanPress = async () => {
@@ -56,14 +80,20 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
               onClearWebSession?.();
             }
           } catch (syncErr) {
-            console.warn('Web sync deferred:', syncErr);
+            if (__DEV__) {
+              console.warn('Web sync deferred:', syncErr);
+            }
           }
         }
 
+        // Persist to local storage
+        await StorageService.saveDocument(doc);
         setDocuments((prev) => [doc, ...prev]);
       }
     } catch (error: any) {
-      console.error('Scan handling notice:', error?.message || 'Scan cancelled');
+      if (__DEV__) {
+        console.error('Scan handling notice:', error?.message || 'Scan cancelled');
+      }
       Alert.alert(
         'Scan Notice',
         error?.message || 'Could not complete scan session. Ensure camera permission is granted.'
@@ -82,6 +112,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         setProcessingStatus('Compiling PDF...');
         const newPdfUri = await PDFService.createPDFFromPages(doc.pages, doc.title);
         doc.pdfUri = newPdfUri;
+        await StorageService.updateDocument(doc);
         await PDFService.sharePDF(newPdfUri, `Share ${doc.title}`);
       }
     } catch (error) {
@@ -92,9 +123,38 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   };
 
   const handleDelete = async (doc: ScannedDocument) => {
-    // Zero-Retention Guarantee: Physically shred files from local disk
+    // Zero-Retention Guarantee: Physically shred files from local disk and remove from metadata
     await PDFService.deleteDocumentFiles(doc);
+    await StorageService.deleteDocument(doc.id);
     setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
+    if (selectedDoc?.id === doc.id) {
+      setSelectedDoc(null);
+    }
+  };
+
+  const handleRename = async (documentId: string, newTitle: string) => {
+    const docToUpdate = documents.find((d) => d.id === documentId);
+    if (!docToUpdate) return;
+
+    const updatedDoc: ScannedDocument = { ...docToUpdate, title: newTitle };
+    await StorageService.updateDocument(updatedDoc);
+    setDocuments((prev) => prev.map((d) => (d.id === documentId ? updatedDoc : d)));
+    if (selectedDoc?.id === documentId) {
+      setSelectedDoc(updatedDoc);
+    }
+  };
+
+  const handleOpenStudioLink = async () => {
+    try {
+      const supported = await Linking.canOpenURL(STUDIO_PLAY_STORE_URL);
+      if (supported) {
+        await Linking.openURL(STUDIO_PLAY_STORE_URL);
+      } else {
+        await Linking.openURL(STUDIO_FALLBACK_URL);
+      }
+    } catch {
+      await Linking.openURL(STUDIO_FALLBACK_URL);
+    }
   };
 
   return (
@@ -153,7 +213,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         renderItem={({ item }) => (
           <DocumentCard
             document={item}
-            onPress={() => handleShare(item)}
+            onPress={() => setSelectedDoc(item)}
             onShare={() => handleShare(item)}
             onDelete={() => handleDelete(item)}
           />
@@ -175,16 +235,39 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
             />
 
             {/* Studio Cross-Promotion Box */}
-            <View style={[styles.studioPromotionBox, { backgroundColor: colors.surfaceVariant, borderRadius: radii.md, marginTop: 40 }]}>
+            <Pressable
+              accessibilityRole="link"
+              accessibilityLabel="View Dangling Dice Studios apps on Google Play"
+              onPress={handleOpenStudioLink}
+              style={({ pressed }) => [
+                styles.studioPromotionBox,
+                {
+                  backgroundColor: colors.surfaceVariant,
+                  borderRadius: radii.md,
+                  marginTop: 40,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
               <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600' }}>
-                Dangling Dice Studios™
+                Dangling Dice Studios™ ↗
               </AppText>
               <AppText variant="caption" color={colors.textSecondary} style={{ textAlign: 'center', marginTop: 4, fontSize: 11 }}>
                 Explore Tutor Calculator, Beats & more privacy-first utilities on Google Play.
               </AppText>
-            </View>
+            </Pressable>
           </View>
         }
+      />
+
+      {/* In-App Document Viewer & Rename Modal */}
+      <DocumentViewerModal
+        visible={Boolean(selectedDoc)}
+        document={selectedDoc}
+        onClose={() => setSelectedDoc(null)}
+        onRename={handleRename}
+        onShare={handleShare}
+        onDelete={handleDelete}
       />
     </ScreenContainer>
   );
@@ -232,7 +315,10 @@ const styles = StyleSheet.create({
     padding: 14,
     alignItems: 'center',
     width: '100%',
+    borderWidth: 1,
+    borderColor: '#30363D',
   },
 });
+
 
 

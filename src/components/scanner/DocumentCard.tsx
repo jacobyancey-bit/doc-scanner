@@ -124,9 +124,11 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   actionBtn: {
-    minHeight: 32,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
+    minHeight: 48,
+    minWidth: 48,
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
   },
 });
 

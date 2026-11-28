@@ -10,7 +10,7 @@ import {
 import { useTheme } from '../../tokens';
 import { AppText } from './AppText';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'text';
+export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'text' | 'danger';
 
 export interface AppButtonProps {
   title: string;
@@ -57,6 +57,12 @@ export const AppButton: React.FC<AppButtonProps> = ({
           backgroundColor: 'transparent',
           borderWidth: 0,
         };
+      case 'danger':
+        return {
+          backgroundColor: disabled ? colors.surfaceVariant : '#DA3633',
+          borderWidth: 0,
+          ...elevations[disabled ? 0 : 2],
+        };
     }
   };
 
@@ -64,6 +70,7 @@ export const AppButton: React.FC<AppButtonProps> = ({
     if (disabled) return colors.textMuted;
     switch (variant) {
       case 'primary':
+      case 'danger':
         return colors.onPrimary;
       case 'secondary':
         return colors.onSecondary;
