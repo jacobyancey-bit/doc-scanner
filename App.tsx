@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ThemeProvider } from './src/tokens';
 import { DocumentListScreen } from './src/screens/DocumentListScreen';
+import { ErrorBoundary } from './src/components/common/ErrorBoundary';
 import { useWebDeepLink, WebSessionTrigger } from './src/services/deepLinkService';
 
 export default function App() {
@@ -15,14 +16,17 @@ export default function App() {
   });
 
   return (
-    <SafeAreaProvider>
-      <ThemeProvider>
-        <DocumentListScreen
-          activeWebSession={activeWebSession}
-          onClearWebSession={() => setActiveWebSession(null)}
-        />
-      </ThemeProvider>
-    </SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <DocumentListScreen
+            activeWebSession={activeWebSession}
+            onClearWebSession={() => setActiveWebSession(null)}
+          />
+        </ThemeProvider>
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }
+
 
