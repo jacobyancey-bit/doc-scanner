@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   content: {
-    paddingBottom: 40,
+    paddingBottom: 90,
   },
   card: {
     borderWidth: 1,

@@ -1,10 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { View, FlatList, StyleSheet, Alert, ActivityIndicator, Pressable, Linking } from 'react-native';
+import {
+  View,
+  FlatList,
+  StyleSheet,
+  Alert,
+  ActivityIndicator,
+  Pressable,
+  Linking,
+  Platform,
+} from 'react-native';
 import { useTheme } from '../tokens';
 import { ScannedDocument } from '../types/document';
 import { ScreenContainer } from '../components/common/ScreenContainer';
 import { AppText } from '../components/common/AppText';
-import { AppButton } from '../components/common/AppButton';
 import { DocumentCard } from '../components/scanner/DocumentCard';
 import { DocumentViewerModal } from '../components/scanner/DocumentViewerModal';
 import { SettingsModal } from '../components/scanner/SettingsModal';
@@ -26,9 +34,9 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   activeWebSession,
   onClearWebSession,
 }) => {
-  const { colors, spacing, radii } = useTheme();
+  const { colors, spacing, radii, elevations } = useTheme();
   const [documents, setDocuments] = useState<ScannedDocument[]>([]);
-  const [isScanning, setIsScanning] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<ScannedDocument | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -57,7 +65,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   }, []);
 
   const handleScanPress = async () => {
-    setIsScanning(true);
+    setIsProcessing(true);
     setProcessingStatus('Opening Camera...');
     try {
       const doc = await ScannerService.scanDocument({
@@ -65,7 +73,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
       });
 
       if (doc) {
-        // If there is an active web session triggered by your website QR code!
+        // Active web session sync check
         if (activeWebSession?.sessionId && activeWebSession.callbackUrl && doc.pdfUri) {
           setProcessingStatus('Syncing to Web Session...');
           try {
@@ -114,13 +122,13 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         );
       }
     } finally {
-      setIsScanning(false);
+      setIsProcessing(false);
       setProcessingStatus(null);
     }
   };
 
   const handleImportPress = async () => {
-    setIsScanning(true);
+    setIsProcessing(true);
     setProcessingStatus('Opening Gallery...');
     try {
       const doc = await ImagePickerService.pickImagesFromGallery(
@@ -147,7 +155,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
         Alert.alert('Import Notice', error?.message || 'Could not import images.');
       }
     } finally {
-      setIsScanning(false);
+      setIsProcessing(false);
       setProcessingStatus(null);
     }
   };
@@ -171,7 +179,6 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
   };
 
   const handleDelete = async (doc: ScannedDocument) => {
-    // Zero-Retention Guarantee: Physically shred files from local disk and remove from metadata
     await PDFService.deleteDocumentFiles(doc);
     await StorageService.deleteDocument(doc.id);
     setDocuments((prev) => prev.filter((d) => d.id !== doc.id));
@@ -214,74 +221,60 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
 
   return (
     <ScreenContainer>
-      <View style={[styles.header, { padding: spacing.lg, borderBottomColor: colors.border }]}>
-        <View>
-          <AppText variant="titleMedium">My Documents</AppText>
-          <AppText variant="caption" color={colors.textSecondary}>
-            🔒 Zero-Retention • Processed in-memory
+      {/* Clean Top App Bar */}
+      <View style={[styles.header, { borderBottomColor: colors.border, paddingHorizontal: spacing.lg, paddingVertical: spacing.md }]}>
+        <View style={styles.headerLeft}>
+          <AppText variant="titleMedium" style={styles.brandTitle}>
+            DocScanner
           </AppText>
+          <View style={styles.pillBadge}>
+            <AppText variant="caption" color={colors.success} style={{ fontSize: 11, fontWeight: '600' }}>
+              🛡️ Zero-Retention
+            </AppText>
+          </View>
         </View>
 
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Settings and privacy disclosures"
-            onPress={() => setIsSettingsOpen(true)}
-            hitSlop={8}
-            style={[styles.iconButton, { borderColor: colors.border, backgroundColor: colors.surfaceVariant }]}
-          >
-            <AppText variant="titleSmall">⚙</AppText>
-          </Pressable>
-
-          <AppButton
-            title="+ Import"
-            variant="outline"
-            onPress={handleImportPress}
-            loading={isScanning}
-            style={styles.importBtn}
-          />
-
-          <AppButton
-            title="+ Scan"
-            variant="primary"
-            onPress={handleScanPress}
-            loading={isScanning}
-            style={styles.scanBtn}
-          />
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Settings and privacy disclosures"
+          onPress={() => setIsSettingsOpen(true)}
+          hitSlop={12}
+          style={({ pressed }) => [
+            styles.settingsBtn,
+            {
+              backgroundColor: colors.surfaceVariant,
+              borderColor: colors.border,
+              opacity: pressed ? 0.7 : 1,
+            },
+          ]}
+        >
+          <AppText style={styles.settingsIcon}>⚙</AppText>
+        </Pressable>
       </View>
 
-      {/* Processing Indicator Banner */}
+      {/* Processing Status Banner */}
       {Boolean(processingStatus) && (
         <View style={[styles.processingBanner, { backgroundColor: colors.surfaceVariant }]}>
           <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 8 }} />
-          <AppText variant="caption" color={colors.primary}>
+          <AppText variant="caption" color={colors.primary} style={{ fontWeight: '600' }}>
             {processingStatus}
           </AppText>
         </View>
       )}
 
-      {/* Zero-Retention Guarantee Banner */}
-      <View style={[styles.zeroRetentionBadge, { backgroundColor: '#131B2E', marginHorizontal: spacing.md, marginTop: spacing.sm }]}>
-        <AppText variant="caption" color={colors.success} style={{ fontWeight: '600' }}>
-          🛡️ Zero-Retention Guarantee
-        </AppText>
-        <AppText variant="caption" color={colors.textSecondary} style={{ fontSize: 11, marginTop: 2 }}>
-          Your documents are never uploaded to studio servers. Deleting shreds local storage permanently.
-        </AppText>
-      </View>
-
+      {/* Active Web Session Notification */}
       {Boolean(activeWebSession?.sessionId) && (
-        <View style={[styles.webNotice, { backgroundColor: colors.surfaceVariant, margin: spacing.md }]}>
+        <View style={[styles.webNotice, { backgroundColor: '#131B2E', marginHorizontal: spacing.md, marginTop: spacing.sm }]}>
           <AppText variant="bodySmall" color={colors.primary} style={{ fontWeight: '600' }}>
             🔗 Connected to Web Session: {activeWebSession?.sessionId?.slice(0, 8)}...
           </AppText>
-          <AppText variant="caption" color={colors.textSecondary}>
+          <AppText variant="caption" color={colors.textSecondary} style={{ marginTop: 2 }}>
             Next scan will be sent directly to your website.
           </AppText>
         </View>
       )}
 
+      {/* Document List */}
       <FlatList
         data={documents}
         keyExtractor={(item) => item.id}
@@ -293,31 +286,19 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
             onDelete={() => handleDelete(item)}
           />
         )}
-        contentContainerStyle={[styles.listContent, { padding: spacing.md }]}
+        contentContainerStyle={[styles.listContent, { padding: spacing.md, paddingBottom: 130 }]}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <AppText variant="titleSmall" color={colors.textSecondary} style={{ marginBottom: 6 }}>
-              No documents yet
-            </AppText>
-            <AppText variant="bodySmall" color={colors.textMuted} style={{ textAlign: 'center', marginBottom: 20 }}>
-              Scan physical documents with camera auto-edge detection, or import photos from your gallery.
-            </AppText>
-            <View style={styles.emptyActionsRow}>
-              <AppButton
-                title="Import Photos"
-                variant="outline"
-                onPress={handleImportPress}
-                loading={isScanning}
-                style={{ flex: 1, marginRight: 8, minHeight: 48 }}
-              />
-              <AppButton
-                title="Start Scanning"
-                variant="primary"
-                onPress={handleScanPress}
-                loading={isScanning}
-                style={{ flex: 1, marginLeft: 8, minHeight: 48 }}
-              />
+            <View style={[styles.emptyIconCircle, { backgroundColor: colors.surfaceVariant }]}>
+              <AppText style={{ fontSize: 48 }}>📄</AppText>
             </View>
+
+            <AppText variant="titleMedium" color={colors.textPrimary} style={{ marginTop: 16, marginBottom: 6 }}>
+              No Scanned Documents
+            </AppText>
+            <AppText variant="bodySmall" color={colors.textSecondary} style={{ textAlign: 'center', lineHeight: 20, maxWidth: 300 }}>
+              Use the camera button below to scan paper documents with auto-edge detection, or import photos from your device.
+            </AppText>
 
             {/* Studio Cross-Promotion Box */}
             <Pressable
@@ -329,7 +310,7 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
                 {
                   backgroundColor: colors.surfaceVariant,
                   borderRadius: radii.md,
-                  marginTop: 40,
+                  borderColor: colors.border,
                   opacity: pressed ? 0.75 : 1,
                 },
               ]}
@@ -344,6 +325,50 @@ export const DocumentListScreen: React.FC<DocumentListScreenProps> = ({
           </View>
         }
       />
+
+      {/* Adobe Scan-Style Floating Action Dock */}
+      <View style={[styles.fabDock, { ...elevations[4] }]}>
+        {/* Gallery / Import Button */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Import photos from gallery"
+          onPress={handleImportPress}
+          disabled={isProcessing}
+          style={({ pressed }) => [
+            styles.fabSecondary,
+            {
+              backgroundColor: colors.surfaceVariant,
+              borderColor: colors.border,
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <AppText style={{ fontSize: 18 }}>🖼️</AppText>
+          <AppText variant="caption" color={colors.textPrimary} style={styles.fabSecondaryText}>
+            Import
+          </AppText>
+        </Pressable>
+
+        {/* Primary Camera Scan Button */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Scan document with camera"
+          onPress={handleScanPress}
+          disabled={isProcessing}
+          style={({ pressed }) => [
+            styles.fabPrimary,
+            {
+              backgroundColor: colors.primary,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <AppText style={{ fontSize: 20, marginRight: 8 }}>📷</AppText>
+          <AppText variant="bodyMedium" color={colors.onPrimary} style={styles.fabPrimaryText}>
+            Scan Document
+          </AppText>
+        </Pressable>
+      </View>
 
       {/* In-App Document Viewer & Rename Modal */}
       <DocumentViewerModal
@@ -373,34 +398,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  headerLeft: {
+    flexDirection: 'column',
+    justifyContent: 'center',
   },
-  iconButton: {
+  brandTitle: {
+    fontWeight: '700',
+    fontSize: 20,
+    letterSpacing: -0.3,
+  },
+  pillBadge: {
+    marginTop: 2,
+    alignSelf: 'flex-start',
+  },
+  settingsBtn: {
     width: 44,
     height: 44,
-    borderRadius: 8,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 8,
   },
-  importBtn: {
-    minHeight: 44,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    marginRight: 8,
-  },
-  scanBtn: {
-    minHeight: 44,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-  },
-  emptyActionsRow: {
-    flexDirection: 'row',
-    width: '100%',
-    maxWidth: 360,
+  settingsIcon: {
+    fontSize: 20,
   },
   processingBanner: {
     flexDirection: 'row',
@@ -408,15 +428,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 8,
   },
-  zeroRetentionBadge: {
-    padding: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#1E293B',
-  },
   webNotice: {
     padding: 12,
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#1E293B',
   },
   listContent: {
     flexGrow: 1,
@@ -426,17 +442,58 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingTop: 40,
+    paddingTop: 60,
+  },
+  emptyIconCircle: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   studioPromotionBox: {
-    padding: 14,
+    padding: 16,
     alignItems: 'center',
     width: '100%',
     borderWidth: 1,
+    marginTop: 60,
+  },
+  // Floating Action Dock (Adobe Scan ergonomics)
+  fabDock: {
+    position: 'absolute',
+    bottom: Platform.OS === 'ios' ? 34 : 24,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.94)',
+    borderRadius: 36,
+    padding: 6,
+    borderWidth: 1,
     borderColor: '#30363D',
   },
+  fabSecondary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 48,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    marginRight: 6,
+  },
+  fabSecondaryText: {
+    marginLeft: 6,
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  fabPrimary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 48,
+    paddingHorizontal: 20,
+    borderRadius: 24,
+  },
+  fabPrimaryText: {
+    fontWeight: '700',
+    fontSize: 14,
+  },
 });
-
-
-
-
